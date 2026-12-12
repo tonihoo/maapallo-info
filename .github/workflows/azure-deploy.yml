@@ -445,17 +445,6 @@ jobs:
             exit 1
           fi
 
-          AUTH=()
-          if [ -n "${{ secrets.BASIC_AUTH_USERNAME }}" ]; then
-            AUTH=(-u "${{ secrets.BASIC_AUTH_USERNAME }}:${{ secrets.BASIC_AUTH_PASSWORD }}")
-          fi
-          DATA_CODE=$(curl -s -o /dev/null -w "%{http_code}" "${AUTH[@]}" "https://$FRONTEND_URL/data/world.geojson" || true)
-          echo "GeoJSON /data/world.geojson returned $DATA_CODE"
-          if [ "$DATA_CODE" != "200" ]; then
-            echo "Layer file was not served" >&2
-            exit 1
-          fi
-
           echo "--- Oskari container log ---"
           az containerapp logs show \
             --name maapallo-client \

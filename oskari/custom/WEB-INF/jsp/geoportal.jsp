@@ -1373,7 +1373,78 @@
             box.textContent = formatCoord(ll[0], ll[1]);
             box.style.visibility = 'visible';
         });
+
+        // Catalogue copies of an admin import are ordinary WFS layers whose
+        // technical name is myf_<id>. The feature service only understands that
+        // prefixed id, so point describe and tile requests at it.
+        function importedLayerKey(layer) {
+            if (!layer || !layer.getLayerType || layer.getLayerType() !== 'wfs') return null;
+            var technical = layer.getLayerName && layer.getLayerName();
+            if (technical && technical.indexOf('myf_') === 0) return technical;
+            var attrs = {};
+            try { attrs = layer.getAttributes() || {}; } catch (e) {}
+            if (typeof attrs === 'string') {
+                try { attrs = JSON.parse(attrs); } catch (e2) { attrs = {}; }
+            }
+            return attrs.myfeaturesId ? 'myf_' + attrs.myfeaturesId : null;
+        }
+        function patchImportedLayer(layer) {
+            var key = importedLayerKey(layer);
+            if (!key || layer._mpImportedKey === key) return;
+            layer._mpImportedKey = key;
+            layer.getLayerUrl = function () {
+                return Oskari.urls.getRoute('GetWFSVectorTile') + '&id=' + key + '&srs={epsg}&z={z}&x={x}&y={y}';
+            };
+        }
+        function patchImportedLayers() {
+            var service = sandbox().getService('Oskari.mapframework.service.MapLayerService');
+            ((service && service.getAllLayers && service.getAllLayers()) || []).forEach(patchImportedLayer);
+        }
+        patchImportedLayers();
+        var importedListener = {
+            getName: function () { return 'MaapalloImportedLayers'; },
+            onEvent: function () { patchImportedLayers(); }
+        };
+        sandbox().registerForEventByName(importedListener, 'MapLayerEvent');
+        sandbox().registerForEventByName(importedListener, 'AfterMapLayerAddEvent');
     });
+    function rewriteImportedRequest(url) {
+        if (!url || (url.indexOf('DescribeLayer') === -1 && url.indexOf('GetWFSVectorTile') === -1 && url.indexOf('GetWFSFeatures') === -1)) {
+            return url;
+        }
+        try {
+            var parsed = new URL(url, window.location.origin);
+            var id = parsed.searchParams.get('id');
+            if (!id || id.indexOf('myf_') === 0 || !window.Oskari || !Oskari.getSandbox) return url;
+            var layer = Oskari.getSandbox().findMapLayerFromAllAvailable(id);
+            var technical = layer && layer.getLayerName && layer.getLayerName();
+            var key = (technical && technical.indexOf('myf_') === 0) ? technical : (layer && layer._mpImportedKey);
+            if (!key) return url;
+            parsed.searchParams.set('id', key);
+            return parsed.pathname + parsed.search;
+        } catch (e) {
+            return url;
+        }
+    }
+    if (!window.fetch._mpImported) {
+        var originalFetch = window.fetch;
+        window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url);
+            var rewritten = rewriteImportedRequest(url);
+            if (rewritten !== url) {
+                input = typeof input === 'string' ? rewritten : new Request(rewritten, input);
+            }
+            return originalFetch.call(this, input, init);
+        };
+        window.fetch._mpImported = true;
+        var originalOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function (method, url) {
+            var rewritten = typeof url === 'string' ? rewriteImportedRequest(url) : url;
+            var args = [method, rewritten];
+            for (var i = 2; i < arguments.length; i++) args.push(arguments[i]);
+            return originalOpen.apply(this, args);
+        };
+    }
 })();
 </script>
 </body>

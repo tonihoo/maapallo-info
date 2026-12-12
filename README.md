@@ -56,7 +56,6 @@ Oskari creates its database tables on first startup. The first launch can take a
 
 - **Map**: [http://localhost:8080](http://localhost:8080)
 - **Oskari admin login**: `admin` / `oskari` (created by the sample application content)
-- **A layer file**: [http://localhost:8080/data/world.geojson](http://localhost:8080/data/world.geojson)
 - **PgAdmin**: [http://localhost:5050](http://localhost:5050) (`oskaridb` is the Oskari database, `db_dev` is the default database created by the Postgres image)
 
 ## Development
@@ -153,12 +152,6 @@ docker compose up -d oskari
 ```bash
 curl -fsS http://localhost:8080/healthz
 curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/
-```
-
-The map page and the files under `data/` are served by Oskari.
-
-```bash
-curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/data/world.geojson
 ```
 
 ## Database

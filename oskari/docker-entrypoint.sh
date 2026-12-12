@@ -139,6 +139,9 @@ fi
 # so point them at the proxy on each start once the table exists.
 python3 /opt/unsd-proxy.py >>/tmp/unsd-proxy.log 2>&1 &
 echo "UN SDG proxy listening on 127.0.0.1:8092"
+# Admin imports become catalogue layers so Tasojen oikeudet can publish them.
+PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+  -f /opt/publish-admin-layers.sql >/tmp/publish-admin-layers.log 2>&1 || true
 PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c \
   "UPDATE oskari_statistical_datasource SET config = ((COALESCE(NULLIF(config, ''), '{}')::jsonb) || '{\"url\":\"http://127.0.0.1:8092/sdg\"}'::jsonb)::text WHERE plugin = 'UNSD';" \
   >/dev/null 2>&1 || true

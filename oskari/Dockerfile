@@ -54,6 +54,7 @@ RUN mkdir -p /tmp/fav/images \
     && rm -rf /tmp/fav /tmp/favicon.ico
 COPY oskari/nginx.conf.template /opt/nginx.conf.template
 COPY oskari/unsd-proxy.py /opt/unsd-proxy.py
+COPY oskari/publish-admin-layers.sql /opt/publish-admin-layers.sql
 COPY oskari/docker-entrypoint.sh /docker-entrypoint.sh
 COPY data/ /var/www/data/
 RUN chmod +x /docker-entrypoint.sh \
