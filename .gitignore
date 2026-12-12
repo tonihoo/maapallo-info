@@ -12,10 +12,6 @@ build
 # Official server package. The image build downloads this (over GitHub's 100 MB limit).
 oskari/oskari-map.war
 
-# Large data files - don't commit to git
-geoserver/source_data/*.geojson
-geoserver/uploads/
-
 # Log files and deployment logs
 LogFiles/
 *.log

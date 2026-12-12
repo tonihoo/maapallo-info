@@ -14,8 +14,8 @@ Password: `isnotflat`
 The map portal runs on [Oskari](https://www.oskari.org/).
 
 - **Oskari**: Java backend on Tomcat and the Oskari frontend (port 8080). The bundle lives in `oskari`, with the Maapallo layout in `custom/WEB-INF/jsp/geoportal.jsp`.
-- **Database**: PostgreSQL + PostGIS. Inside Compose it is `db:5432`. On the host it is published at port 5433, because 5432 is the usual local Postgres port. Oskari keeps its configuration in `oskaridb`. GeoServer continues to use `db_dev`.
-- **GeoServer**: OGC services for geospatial data (port 8081)
+- **Database**: PostgreSQL + PostGIS. Inside Compose it is `db:5432`. On the host it is published at port 5433, because 5432 is the usual local Postgres port. Oskari keeps its configuration in `oskaridb`. The Postgres image also creates `db_dev` as its default database.
+- **Layer files**: GeoJSON in the `data` folder. The map serves each file at `/data/<name>.geojson`.
 - **PgAdmin**: Database administration interface (port 5050, local setup only)
 
 Map layers, users, and views are managed with Oskari's own admin tools after signing in. The sample content creates an `admin` / `oskari` user on first start.
@@ -56,8 +56,8 @@ Oskari creates its database tables on first startup. The first launch can take a
 
 - **Map**: [http://localhost:8080](http://localhost:8080)
 - **Oskari admin login**: `admin` / `oskari` (created by the sample application content)
-- **GeoServer**: [http://localhost:8081/geoserver](http://localhost:8081/geoserver) (admin/geoserver)
-- **PgAdmin**: [http://localhost:5050](http://localhost:5050) (`oskaridb` is the Oskari database, `db_dev` is the GeoServer database)
+- **A layer file**: [http://localhost:8080/data/world.geojson](http://localhost:8080/data/world.geojson)
+- **PgAdmin**: [http://localhost:5050](http://localhost:5050) (`oskaridb` is the Oskari database, `db_dev` is the default database created by the Postgres image)
 
 ## Development
 
@@ -70,7 +70,6 @@ docker compose up -d
 # Or start individual containers
 docker compose up -d oskari
 docker compose up -d db
-docker compose up -d geoserver
 ```
 
 ### Stopping containers
@@ -91,7 +90,6 @@ docker compose logs -f
 
 # Follow logs of one container
 docker compose logs -f oskari
-docker compose logs -f geoserver
 ```
 
 ## Dependency Management
@@ -157,13 +155,17 @@ curl -fsS http://localhost:8080/healthz
 curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/
 ```
 
-The map page is served by Oskari. GeoServer stays on port 8081.
+The map page and the files under `data/` are served by Oskari.
+
+```bash
+curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/data/world.geojson
+```
 
 ## Database
 
 Oskari migrates `oskaridb` when the container starts (`db.additional.modules` in `oskari/oskari-server/lib/oskari-ext.properties`). Connection settings inside the container come from `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`.
 
-`db_dev` remains the database GeoServer uses for imported geospatial tables.
+Layer geometry lives in `data/` as one GeoJSON file per layer. Adding a file there and redeploying publishes it at `/data/<name>.geojson`. The Oskari layer list does not load these files on its own yet.
 
 ## Technical Documentation
 
@@ -176,7 +178,7 @@ Oskari migrates `oskaridb` when the container starts (`db.additional.modules` in
 - **Layout**: Maapallo header, side menu, basemap switcher, and 2D/3D toggle in `geoportal.jsp`
 - **Redis**: started inside the Oskari container for Oskari's cache
 
-The image publishes port 8080 through nginx. Tomcat listens on port 8081 inside the container. Set `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` to require HTTP basic auth in front of the map. Leave them empty for local use.
+The image publishes port 8080 through nginx. Tomcat listens on port 8081 inside the container. nginx serves `/data/` from the `data` folder and sends the rest of the site to Tomcat. Set `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` to require HTTP basic auth in front of the map. Leave them empty for local use.
 
 ### PostgreSQL + PostGIS Database
 
@@ -206,7 +208,6 @@ docker compose restart <container-name>
 ```bash
 # Check what's using the port
 lsof -i :8080  # Oskari
-lsof -i :8081  # GeoServer
 lsof -i :5433  # database
 
 # Kill process or change port in docker-compose.yml
@@ -219,21 +220,6 @@ docker compose ps db
 
 # Test connection
 docker compose exec db psql -U db_dev_user -d oskaridb -c "SELECT version();"
-```
-
-**GeoServer issues:**
-```bash
-# Check GeoServer status
-docker compose ps geoserver
-
-# View GeoServer logs
-docker compose logs geoserver
-
-# Test GeoServer web interface
-curl http://localhost:8081/geoserver/web/
-
-# Test workspace creation
-curl -u admin:geoserver http://localhost:8081/geoserver/rest/workspaces/maapallo
 ```
 
 **Database contents:**
@@ -254,7 +240,7 @@ docker compose restart oskari
 
 - **Map**: https://maapallo.info/
 
-The site is the Oskari container app `maapallo-client`. GeoServer remains a separate container app. The deployment workflow builds `maapallo-oskari` and rolls that image onto `maapallo-client`, and it creates the `oskaridb` database on the existing PostgreSQL server.
+The site is the Oskari container app `maapallo-client`. The deployment workflow builds `maapallo-oskari`, rolls that image onto `maapallo-client`, and removes the old GeoServer app. Oskari runs at 1.5 vCPU and 3 GiB. Postgres stays on `Standard_B1ms`. At North Europe list prices that is about $118 for Oskari, $13 for Postgres, and about $10 for storage, the registry, and logs, near $140 of the $160 monthly cap. The next database size, B2s, is about $53 and does not fit beside the larger Oskari app.
 
 For detailed deployment instructions, see [AZURE_DEPLOYMENT_SETUP.md](./AZURE_DEPLOYMENT_SETUP.md).
 

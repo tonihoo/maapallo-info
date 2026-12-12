@@ -42,17 +42,10 @@ jobs:
       - name: Build and push Oskari image
         run: |
           docker build -f oskari/Dockerfile \
-            -t ${{ env.ACR_REGISTRY }}/maapallo-oskari:${{ github.sha }} ./oskari
+            -t ${{ env.ACR_REGISTRY }}/maapallo-oskari:${{ github.sha }} .
           docker push ${{ env.ACR_REGISTRY }}/maapallo-oskari:${{ github.sha }}
           docker tag ${{ env.ACR_REGISTRY }}/maapallo-oskari:${{ github.sha }} ${{ env.ACR_REGISTRY }}/maapallo-oskari:latest
           docker push ${{ env.ACR_REGISTRY }}/maapallo-oskari:latest
-
-      - name: Build and push GeoServer image
-        run: |
-          docker build -f geoserver/Dockerfile -t ${{ env.ACR_REGISTRY }}/maapallo-geoserver:${{ github.sha }} ./geoserver
-          docker push ${{ env.ACR_REGISTRY }}/maapallo-geoserver:${{ github.sha }}
-          docker tag ${{ env.ACR_REGISTRY }}/maapallo-geoserver:${{ github.sha }} ${{ env.ACR_REGISTRY }}/maapallo-geoserver:latest
-          docker push ${{ env.ACR_REGISTRY }}/maapallo-geoserver:latest
 
       # Deploy infrastructure using Azure Container Apps
       - name: Deploy Container Apps Environment
@@ -243,6 +236,9 @@ jobs:
               --name ${{ env.DB_SERVER_NAME }} \
               --resource-group ${{ env.RESOURCE_GROUP }} \
               --query sku.name -o tsv)
+            # B1ms is $13/month. The next size, B2s, is $53. Oskari at 1.5 vCPU / 3 GiB
+            # is $118, so B2s would put the month over the $160 cap. GeoServer used to
+            # share this server; Oskari now has it to itself.
             if [ "$CURRENT_SKU" = "Standard_B1ms" ]; then
               echo "PostgreSQL is already Standard_B1ms."
             else
@@ -299,154 +295,51 @@ jobs:
             -d oskaridb \
             -c "CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS postgis_topology;"
 
-      # CRITICAL: Ensure GeoServer persistent storage (PRESERVED)
-      - name: Ensure GeoServer persistent storage
+      # GeoServer is retired. Remove it before the larger Oskari size is applied,
+      # so the two are never billed at the same time.
+      - name: Remove GeoServer
         run: |
           set -euo pipefail
+          RG="${{ env.RESOURCE_GROUP }}"
+
+          if az containerapp show --name maapallo-geoserver --resource-group "$RG" >/dev/null 2>&1; then
+            echo "Deleting the GeoServer container app..."
+            az containerapp delete --name maapallo-geoserver --resource-group "$RG" --yes
+          else
+            echo "GeoServer container app is already gone."
+          fi
+
+          az containerapp env storage remove \
+            --name ${{ env.CONTAINER_ENV_NAME }} \
+            --resource-group "$RG" \
+            --storage-name geoserver-data \
+            --yes || true
 
           STORAGE_ACCOUNT="maapallostorageacct"
-          FILE_SHARE="geoserver-data"
-
-          echo "Ensuring storage account $STORAGE_ACCOUNT exists..."
-          if ! az storage account show --name "$STORAGE_ACCOUNT" --resource-group ${{ env.RESOURCE_GROUP }} >/dev/null 2>&1; then
-            az storage account create \
-              --name "$STORAGE_ACCOUNT" \
-              --resource-group ${{ env.RESOURCE_GROUP }} \
-              --location ${{ env.LOCATION }} \
-              --sku Standard_LRS \
-              --kind StorageV2 \
-              --min-tls-version TLS1_2 \
-              --allow-blob-public-access false
-          fi
-
-          echo "Fetching storage access key..."
-          STORAGE_KEY=$(az storage account keys list \
-            --resource-group ${{ env.RESOURCE_GROUP }} \
-            --account-name "$STORAGE_ACCOUNT" \
-            --query "[0].value" -o tsv)
-          echo "::add-mask::$STORAGE_KEY"
-
-          echo "Ensuring Azure File share $FILE_SHARE exists..."
-          az storage share create \
-            --name "$FILE_SHARE" \
-            --account-name "$STORAGE_ACCOUNT" \
-            --account-key "$STORAGE_KEY" \
-            --quota 100 >/dev/null
-
-          echo "Registering storage with Container Apps environment..."
-          az containerapp env storage set \
-            --resource-group ${{ env.RESOURCE_GROUP }} \
-            --name ${{ env.CONTAINER_ENV_NAME }} \
-            --storage-name geoserver-data \
-            --access-mode ReadWrite \
-            --azure-file-account-name "$STORAGE_ACCOUNT" \
-            --azure-file-account-key "$STORAGE_KEY" \
-            --azure-file-share-name "$FILE_SHARE"
-
-      # CRITICAL: Deploy GeoServer with persistence (OPTIMIZED)
-      - name: Deploy GeoServer Container
-        run: |
-          set -euo pipefail
-
-          APP_NAME="maapallo-geoserver"
-          IMAGE="${{ env.ACR_REGISTRY }}/maapallo-geoserver:${{ github.sha }}"
-          IDENTITY_ID=$(az identity show --name maapallo-container-identity --resource-group ${{ env.RESOURCE_GROUP }} --query id -o tsv)
-
-          if ! az containerapp show --name "$APP_NAME" --resource-group ${{ env.RESOURCE_GROUP }} >/dev/null 2>&1; then
-            echo "Creating GeoServer container app..."
-            az containerapp create \
-              --name "$APP_NAME" \
-              --resource-group ${{ env.RESOURCE_GROUP }} \
-              --environment ${{ env.CONTAINER_ENV_NAME }} \
-              --image "$IMAGE" \
-              --target-port 8080 \
-              --ingress external \
-              --cpu 0.5 \
-              --memory 1.0Gi \
-              --min-replicas 1 \
-              --max-replicas 1 \
-              --user-assigned "$IDENTITY_ID" \
-              --registry-identity "$IDENTITY_ID" \
-              --registry-server ${{ env.ACR_REGISTRY }}
-          fi
-
-          # Combined update with PROXY_BASE_URL included (eliminates redundant step)
-          az containerapp update \
-            --name "$APP_NAME" \
-            --resource-group ${{ env.RESOURCE_GROUP }} \
-            --image "$IMAGE" \
-            --set-env-vars \
-              GEOSERVER_ADMIN_USER="${{ secrets.GEOSERVER_ADMIN_USER }}" \
-              GEOSERVER_ADMIN_PASSWORD="${{ secrets.GEOSERVER_ADMIN_PASSWORD }}" \
-              POSTGRES_HOST="${{ env.DB_SERVER_NAME }}.postgres.database.azure.com" \
-              POSTGRES_PORT="5432" \
-              POSTGRES_DB="${{ secrets.DB_NAME }}" \
-              POSTGRES_USER="${{ secrets.DB_ADMIN_USER }}" \
-              POSTGRES_PASSWORD="${{ secrets.DB_ADMIN_PASSWORD }}" \
-              POSTGRES_SSLMODE="require" \
-              PROXY_BASE_URL="${{ secrets.PROXY_BASE_URL }}" \
-              GEOSERVER_CSRF_DISABLED="true" \
-              PERSIST_RESTORE_LOG="1" \
-              DEBUG_RESTORE="0" \
-              INITIAL_MEMORY="256M" \
-              MAXIMUM_MEMORY="512M" \
-            --cpu 0.5 \
-            --memory 1.0Gi \
-            --min-replicas 1 \
-            --max-replicas 1
-
-          echo "Waiting for GeoServer update to complete..."
-          # Optimized polling with shorter intervals
-          for attempt in $(seq 1 15); do
-            STATE=$(az containerapp show --name "$APP_NAME" --resource-group ${{ env.RESOURCE_GROUP }} --query properties.provisioningState -o tsv || echo "Unknown")
-            if [ "$STATE" = "Succeeded" ]; then
-              break
+          if az storage account show --name "$STORAGE_ACCOUNT" --resource-group "$RG" >/dev/null 2>&1; then
+            STORAGE_KEY=$(az storage account keys list \
+              --resource-group "$RG" \
+              --account-name "$STORAGE_ACCOUNT" \
+              --query "[0].value" -o tsv)
+            echo "::add-mask::$STORAGE_KEY"
+            az storage share delete \
+              --name geoserver-data \
+              --account-name "$STORAGE_ACCOUNT" \
+              --account-key "$STORAGE_KEY" || true
+            SHARES=$(az storage share list \
+              --account-name "$STORAGE_ACCOUNT" \
+              --account-key "$STORAGE_KEY" \
+              --query "length(@)" -o tsv || echo "1")
+            if [ "$SHARES" = "0" ]; then
+              echo "Deleting the storage account that only held GeoServer files..."
+              az storage account delete --name "$STORAGE_ACCOUNT" --resource-group "$RG" --yes
+            else
+              echo "Storage account still has other shares; leaving it."
             fi
-            echo "Provisioning state: $STATE (attempt $attempt). Sleeping 5s..."
-            sleep 5
-          done
-
-          STATE=$(az containerapp show --name "$APP_NAME" --resource-group ${{ env.RESOURCE_GROUP }} --query properties.provisioningState -o tsv || echo "Unknown")
-          if [ "$STATE" != "Succeeded" ]; then
-            echo "⚠️ GeoServer provisioning still $STATE after waiting; continuing to apply volume mount." >&2
           fi
 
-          # CRITICAL: Apply volume mount using jq to patch the JSON spec (PRESERVED)
-          SPEC_FILE=$(mktemp)
-          PATCH_FILE=$(mktemp)
-
-          az containerapp show \
-            --name "$APP_NAME" \
-            --resource-group ${{ env.RESOURCE_GROUP }} \
-            --output json > "$SPEC_FILE"
-
-          jq --arg image "$IMAGE" '
-            .properties.template.volumes = [
-              {
-                "name": "geoserver-volume",
-                "storageType": "AzureFile",
-                "storageName": "geoserver-data"
-              }
-            ] |
-            .properties.template.containers |= (
-              if length > 0 then .
-              else [{"name": "geoserver"}]
-            end) |
-            .properties.template.containers[0].volumeMounts = [
-              {
-                "volumeName": "geoserver-volume",
-                "mountPath": "/opt/geoserver/data_dir"
-              }
-            ] |
-            .properties.template.containers[0].image = $image
-          ' "$SPEC_FILE" > "$PATCH_FILE"
-
-          az containerapp update \
-            --name "$APP_NAME" \
-            --resource-group ${{ env.RESOURCE_GROUP }} \
-            --yaml "$PATCH_FILE"
-
-          rm -f "$SPEC_FILE" "$PATCH_FILE"
+          ACR_NAME="${ACR_REGISTRY%%.azurecr.io}"
+          az acr repository delete --name "$ACR_NAME" --repository maapallo-geoserver --yes || true
 
       # Deploy Oskari in place of the previous frontend container so the public app name stays the same.
       - name: Deploy Oskari
@@ -461,8 +354,8 @@ jobs:
               --name "$APP_NAME" \
               --resource-group ${{ env.RESOURCE_GROUP }} \
               --image "$IMAGE" \
-              --cpu 1.0 \
-              --memory 2.0Gi \
+              --cpu 1.5 \
+              --memory 3.0Gi \
               --min-replicas 1 \
               --max-replicas 1 \
               --replace-env-vars \
@@ -485,8 +378,8 @@ jobs:
               --image "$IMAGE" \
               --target-port 8080 \
               --ingress external \
-              --cpu 1.0 \
-              --memory 2.0Gi \
+              --cpu 1.5 \
+              --memory 3.0Gi \
               --min-replicas 1 \
               --max-replicas 1 \
               --user-assigned "$IDENTITY_ID" \
@@ -513,76 +406,53 @@ jobs:
               --yes
           fi
 
-      # Optimized verification with reduced timeout
+      # North Europe list prices, always on, before tax:
+      # Oskari 1.5 vCPU / 3 GiB is about $118. Postgres B1ms is about $13.
+      # Storage, the registry, and logs are about $10. That is near $140, inside $160.
       - name: Verify Deployment
         run: |
-          echo "Waiting for containers to be ready..."
-          # Reduced overall wait time
-          TOTAL_WAIT=120   # seconds max (reduced from 240)
+          echo "Waiting for Oskari to be ready..."
+          TOTAL_WAIT=240
           SLEEP_INTERVAL=10
           ELAPSED=0
+          READY=0
 
           FRONTEND_URL=$(az containerapp show --name maapallo-client --resource-group ${{ env.RESOURCE_GROUP }} --query properties.configuration.ingress.fqdn -o tsv)
-          GEOSERVER_FQDN=$(az containerapp show --name maapallo-geoserver --resource-group ${{ env.RESOURCE_GROUP }} --query properties.configuration.ingress.fqdn -o tsv)
+          echo "Map: https://$FRONTEND_URL"
 
-          echo "Resolved FQDNs:\n  Map=$FRONTEND_URL\n  GeoServer=$GEOSERVER_FQDN"
-
-          # Admin credentials (optional secrets, fallback to defaults)
-          ADMIN_USER="${{ secrets.GEOSERVER_ADMIN_USER }}"; [ -z "$ADMIN_USER" ] && ADMIN_USER="admin"
-          ADMIN_PASS="${{ secrets.GEOSERVER_ADMIN_PASSWORD }}"; [ -z "$ADMIN_PASS" ] && ADMIN_PASS="geoserver"
-
-          SMOKE_UI_URL="https://$GEOSERVER_FQDN/geoserver/web/"
-          SMOKE_REST_VERSION="https://$GEOSERVER_FQDN/geoserver/rest/about/version"
-          SMOKE_WMS_CAPS="https://$GEOSERVER_FQDN/geoserver/ows?service=WMS&request=GetCapabilities"
-
-          echo "Starting GeoServer readiness loop (max ${TOTAL_WAIT}s)..."
-          READY=0
           while [ $ELAPSED -lt $TOTAL_WAIT ]; do
-            # Try lightweight REST first (requires auth); capture curl exit separately
             set +e
-            REST_OUT=$(curl -k -s -w "|HTTP_CODE:%{http_code}|" -u "$ADMIN_USER:$ADMIN_PASS" "$SMOKE_REST_VERSION")
-            CURL_STATUS=$?
+            CODE=$(curl -fsS -o /dev/null -w "%{http_code}" "https://$FRONTEND_URL/healthz")
+            STATUS=$?
             set -e
-            REST_CODE=$(echo "$REST_OUT" | sed -n 's/.*|HTTP_CODE:\([0-9]*\)|.*/\1/p')
-
-            if [ $CURL_STATUS -eq 47 ]; then
-              echo "⚠️  Redirect loop (curl 47) on REST endpoint; will retry..." >&2
-            elif [ $CURL_STATUS -ne 0 ]; then
-              echo "(Not ready yet) curl status=$CURL_STATUS http=$REST_CODE"
-            elif [ "$REST_CODE" = "200" ]; then
-              echo "✅ REST version endpoint returned 200"
+            if [ $STATUS -eq 0 ] && [ "$CODE" = "200" ]; then
+              echo "Health check returned 200"
               READY=1
               break
             fi
-
-            # Fallback to UI (allow redirect) only if REST not yet 200
-            if [ $READY -eq 0 ]; then
-              set +e
-              UI_CODE=$(curl -k -s -o /dev/null -w "%{http_code}" --location --max-redirs 10 "$SMOKE_UI_URL")
-              UI_STATUS=$?
-              set -e
-              if [ $UI_STATUS -eq 47 ]; then
-                echo "⚠️  UI redirect loop detected (curl 47); will retry..."
-              elif [ $UI_STATUS -eq 0 ] && [ "$UI_CODE" = "200" ]; then
-                echo "✅ UI endpoint responded 200"
-                READY=1
-                break
-              else
-                echo "(UI not ready) code=$UI_CODE status=$UI_STATUS"
-              fi
-            fi
-
+            echo "Not ready yet (curl $STATUS, http $CODE)"
             sleep $SLEEP_INTERVAL
             ELAPSED=$((ELAPSED+SLEEP_INTERVAL))
           done
 
           if [ $READY -ne 1 ]; then
-            echo "❌ GeoServer did not become ready within ${TOTAL_WAIT}s" >&2
-            echo "Attempting to dump limited debug headers:"
-            curl -k -I "$SMOKE_UI_URL" || true
-            curl -k -u "$ADMIN_USER:$ADMIN_PASS" -I "$SMOKE_REST_VERSION" || true
-            # Final attempt unauthenticated GetCapabilities (often 200 even if UI not yet fully initialized)
-            curl -k -s -o /dev/null -w "Capabilities HTTP:%{http_code}\n" "$SMOKE_WMS_CAPS" || true
+            echo "Oskari did not become ready within ${TOTAL_WAIT}s" >&2
+            az containerapp logs show \
+              --name maapallo-client \
+              --resource-group ${{ env.RESOURCE_GROUP }} \
+              --tail 80 \
+              --type console || true
+            exit 1
+          fi
+
+          AUTH=()
+          if [ -n "${{ secrets.BASIC_AUTH_USERNAME }}" ]; then
+            AUTH=(-u "${{ secrets.BASIC_AUTH_USERNAME }}:${{ secrets.BASIC_AUTH_PASSWORD }}")
+          fi
+          DATA_CODE=$(curl -s -o /dev/null -w "%{http_code}" "${AUTH[@]}" "https://$FRONTEND_URL/data/world.geojson" || true)
+          echo "GeoJSON /data/world.geojson returned $DATA_CODE"
+          if [ "$DATA_CODE" != "200" ]; then
+            echo "Layer file was not served" >&2
             exit 1
           fi
 
@@ -594,7 +464,5 @@ jobs:
             --type console || true
 
           echo "--- Deployment Summary ---"
-          echo "✅ Application deployed successfully!"
-          echo "🌐 Map URL: https://$FRONTEND_URL"
-          echo "🗺️ GeoServer Admin: https://$GEOSERVER_FQDN/geoserver"
-          echo "PROXY_BASE_URL used: ${{ secrets.PROXY_BASE_URL }}"
+          echo "Application deployed successfully."
+          echo "Map URL: https://$FRONTEND_URL"

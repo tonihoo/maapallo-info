@@ -3,10 +3,24 @@ server {
     server_name _;
     client_max_body_size 50m;
 
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types application/geo+json application/json application/javascript text/css text/plain application/xml;
+    gzip_static on;
+
     #AUTH#
 
     access_log /dev/stdout;
     error_log /dev/stderr warn;
+
+    location /data/ {
+        alias /var/www/data/;
+        add_header Cache-Control "public, max-age=3600";
+        types {
+            application/geo+json geojson;
+        }
+        default_type application/geo+json;
+    }
 
     location = /healthz {
         auth_basic off;

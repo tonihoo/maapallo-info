@@ -1,8 +1,8 @@
 services:
   oskari:
     build:
-      context: ./oskari
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: oskari/Dockerfile
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -18,6 +18,7 @@ services:
     volumes:
       - ./oskari/custom:/opt/maapallo-custom:ro
       - ./oskari/dev-entrypoint.sh:/dev-entrypoint.sh:ro
+      - ./data:/var/www/data:ro
     entrypoint: ["/bin/bash", "/dev-entrypoint.sh"]
     depends_on:
       db:
@@ -28,38 +29,6 @@ services:
       timeout: 10s
       retries: 12
       start_period: 180s
-    restart: unless-stopped
-
-  geoserver:
-    build:
-      context: ./geoserver
-      dockerfile: Dockerfile
-    ports:
-      - "127.0.0.1:8081:8080"
-    environment:
-      - GEOSERVER_ADMIN_USER=admin
-      - GEOSERVER_ADMIN_PASSWORD=geoserver
-      - POSTGRES_HOST=db
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=db_dev
-      - POSTGRES_USER=db_dev_user
-      - POSTGRES_PASSWORD=DevPassword
-      - GEOSERVER_CSRF_DISABLED=true
-      - GEOSERVER_CORS_ENABLED=true
-      - GEOSERVER_CORS_ALLOWED_ORIGINS=http://localhost:8080
-    volumes:
-      - geoserver-data:/opt/geoserver/data_dir
-      - ./geoserver/uploads:/opt/geoserver/uploads
-      - ./geoserver/source_data:/opt/geoserver/source_data:ro
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: curl --fail http://localhost:8080/geoserver/web/ || exit 1
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 60s
     restart: unless-stopped
 
   db:
@@ -97,4 +66,3 @@ services:
 volumes:
   db-volume:
   pgadmin-data:
-  geoserver-data:

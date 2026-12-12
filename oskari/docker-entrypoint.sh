@@ -148,6 +148,8 @@ nginx
 
 cd /usr/local/tomcat
 mkdir -p logs temp work
-export JAVA_OPTS="${JAVA_OPTS:--Xms512m -Xmx1536m -Djava.awt.headless=true -Djava.io.tmpdir=/usr/local/tomcat/temp}"
+# 3 GiB container. 2 GiB heap leaves room for nginx, Redis, the UN proxy,
+# and the page cache that holds the GeoJSON files under /data.
+export JAVA_OPTS="${JAVA_OPTS:--Xms512m -Xmx2048m -Djava.awt.headless=true -Djava.io.tmpdir=/usr/local/tomcat/temp}"
 
 exec catalina.sh run

@@ -14,14 +14,14 @@ RUN apt-get update \
 
 # Static frontend is served at /Oskari. The context file resolves
 # ../../sample-application from Tomcat's webapps directory.
-COPY sample-application /usr/local/sample-application
+COPY oskari/sample-application /usr/local/sample-application
 
-COPY oskari-server/lib/oskari-ext.properties /usr/local/tomcat/lib/oskari-ext.properties
-COPY oskari-server/lib/log4j2.xml /usr/local/tomcat/lib/log4j2.xml
-COPY oskari-server/lib/articlesByTag /usr/local/tomcat/lib/articlesByTag
-COPY oskari-server/lib/img /usr/local/tomcat/lib/img
-COPY oskari-server/conf/server.xml /usr/local/tomcat/conf/server.xml
-COPY oskari-server/conf/Catalina/localhost/Oskari.xml /usr/local/tomcat/conf/Catalina/localhost/Oskari.xml
+COPY oskari/oskari-server/lib/oskari-ext.properties /usr/local/tomcat/lib/oskari-ext.properties
+COPY oskari/oskari-server/lib/log4j2.xml /usr/local/tomcat/lib/log4j2.xml
+COPY oskari/oskari-server/lib/articlesByTag /usr/local/tomcat/lib/articlesByTag
+COPY oskari/oskari-server/lib/img /usr/local/tomcat/lib/img
+COPY oskari/oskari-server/conf/server.xml /usr/local/tomcat/conf/server.xml
+COPY oskari/oskari-server/conf/Catalina/localhost/Oskari.xml /usr/local/tomcat/conf/Catalina/localhost/Oskari.xml
 
 RUN sed -i 's/scheme="https" secure="true"/scheme="http" secure="false"/' /usr/local/tomcat/conf/server.xml
 
@@ -38,12 +38,12 @@ RUN curl -fsSL -o /tmp/oskari-3.4.0.zip https://download.osgeo.org/oskari/oskari
 # Sample layers shipped with Oskari have an English name only. The default
 # language here is Finnish, and the first-run migration refuses a layer
 # without one, which leaves the site as a Tomcat 404.
-COPY patch-sample-locales.py /tmp/patch-sample-locales.py
+COPY oskari/patch-sample-locales.py /tmp/patch-sample-locales.py
 RUN python3 /tmp/patch-sample-locales.py \
     && rm /tmp/patch-sample-locales.py
 
-COPY custom/WEB-INF/jsp/geoportal.jsp /usr/local/tomcat/webapps/ROOT/WEB-INF/jsp/geoportal.jsp
-COPY custom/favicon.ico /tmp/favicon.ico
+COPY oskari/custom/WEB-INF/jsp/geoportal.jsp /usr/local/tomcat/webapps/ROOT/WEB-INF/jsp/geoportal.jsp
+COPY oskari/custom/favicon.ico /tmp/favicon.ico
 RUN mkdir -p /tmp/fav/images \
     && cp /tmp/favicon.ico /tmp/fav/images/favicon.ico \
     && cp /tmp/favicon.ico /tmp/fav/images/favicon-light.ico \
@@ -52,10 +52,13 @@ RUN mkdir -p /tmp/fav/images \
     && jar uf /usr/local/tomcat/webapps/ROOT/WEB-INF/lib/servlet-map-3.4.0.jar \
         images/favicon.ico images/favicon-light.ico images/favicon-dark.ico \
     && rm -rf /tmp/fav /tmp/favicon.ico
-COPY nginx.conf.template /opt/nginx.conf.template
-COPY unsd-proxy.py /opt/unsd-proxy.py
-COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+COPY oskari/nginx.conf.template /opt/nginx.conf.template
+COPY oskari/unsd-proxy.py /opt/unsd-proxy.py
+COPY oskari/docker-entrypoint.sh /docker-entrypoint.sh
+COPY data/ /var/www/data/
+RUN chmod +x /docker-entrypoint.sh \
+    && nginx -V 2>&1 | grep -q with-http_gzip_static_module \
+    && find /var/www/data -type f -name '*.geojson' -exec gzip -9 -k {} +
 
 EXPOSE 8080
 ENTRYPOINT ["/docker-entrypoint.sh"]
