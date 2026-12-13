@@ -67,10 +67,11 @@ COPY oskari/nginx.conf.template /opt/nginx.conf.template
 COPY oskari/unsd-proxy.py /opt/unsd-proxy.py
 COPY oskari/publish-admin-layers.sql /opt/publish-admin-layers.sql
 COPY oskari/docker-entrypoint.sh /docker-entrypoint.sh
-COPY data/ /var/www/data/
-RUN chmod +x /docker-entrypoint.sh \
-    && nginx -V 2>&1 | grep -q with-http_gzip_static_module \
-    && find /var/www/data -type f -name '*.geojson' -exec gzip -9 -k {} +
+# Layer files are imported through the map, not shipped in git.
+# The directory stays so nginx can serve /data/ when a file is mounted there.
+RUN mkdir -p /var/www/data \
+    && chmod +x /docker-entrypoint.sh \
+    && nginx -V 2>&1 | grep -q with-http_gzip_static_module
 
 EXPOSE 8080
 ENTRYPOINT ["/docker-entrypoint.sh"]
