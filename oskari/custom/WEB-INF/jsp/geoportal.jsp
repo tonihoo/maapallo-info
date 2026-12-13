@@ -1028,7 +1028,23 @@
         mm._mapLayerService.getAllLayers().forEach(function (layer) {
             if (!wms && layer.getLayerType && layer.getLayerType() === 'wms' && plugin.isLayerSupported(layer)) wms = layer;
         });
-        if (!wms) return null;
+        // The catalogue no longer has a WMS layer. A temporary one is enough
+        // to obtain the OpenLayers tile classes used by the basemap switcher.
+        if (!wms) {
+            try {
+                wms = mm._mapLayerService.createMapLayer({
+                    type: 'wmslayer',
+                    id: 'mp-basemap-probe',
+                    name: 'mp-basemap-probe',
+                    layerName: 'mp-basemap-probe',
+                    url: 'https://example.invalid/wms',
+                    version: '1.1.1'
+                });
+            } catch (e) {
+                wms = null;
+            }
+        }
+        if (!wms || (plugin.isLayerSupported && !plugin.isLayerSupported(wms))) return null;
         plugin.addMapLayerToMap(wms, true, false);
         var created = plugin.getOLMapLayers(wms);
         var olLayer = created && (Array.isArray(created) ? created[0] : created);
@@ -1103,8 +1119,8 @@
         var scene = cesiumScene();
         if (!scene || !window.Cesium || !Cesium.UrlTemplateImageryProvider || !scene.imageryLayers) return false;
         var layers = scene.imageryLayers;
-        hideCesiumImagery();
         if (cesiumBase && cesiumBase._mpBasemap === item.key) return true;
+        hideCesiumImagery();
         if (cesiumBase) {
             layers.remove(cesiumBase, true);
             cesiumBase = null;
@@ -1140,6 +1156,13 @@
         if (!map) return;
         var sources = ensureBaseSources();
         if (!sources || !sources[item.key] || !baseLayerType) return;
+        var already = activeBaseLayer && activeBaseLayer.get('mpBasemap') === item.key
+            && map.getLayers().getArray().indexOf(activeBaseLayer) !== -1;
+        if (already) {
+            hideStreetBase();
+            showBasemapChoice(item);
+            return;
+        }
         if (activeBaseLayer) map.removeLayer(activeBaseLayer);
         var layer = new baseLayerType({ source: sources[item.key], visible: true });
         layer.set('mpBasemap', item.key);
@@ -1352,7 +1375,14 @@
         [400, 1200, 2500].forEach(function (delay) {
             setTimeout(function () {
                 if (is3d) showGlobe();
-                setBaseMap(currentBase);
+                // The map may not exist on the first attempt. Once the chosen
+                // basemap is on the map, do not build it again.
+                var map = olMap();
+                var attached = is3d
+                    ? !!(cesiumBase && cesiumBase._mpBasemap === currentBase)
+                    : !!(map && activeBaseLayer && activeBaseLayer.get('mpBasemap') === currentBase && map.getLayers().getArray().indexOf(activeBaseLayer) !== -1);
+                if (!attached) setBaseMap(currentBase);
+                else hideStreetBase();
             }, delay);
         });
         var layersTile = layerTile();
