@@ -159,6 +159,10 @@ BEGIN
 
     UPDATE myfeatures_layer SET published = visible WHERE id = feature_id::uuid;
     RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+    -- A failure here used to roll back the whole layer save.
+    RAISE WARNING 'mp_sync_myfeatures_published skipped: %', SQLERRM;
+    RETURN NULL;
 END $$;
 
 DROP TRIGGER IF EXISTS mp_register_admin_myfeatures ON myfeatures_layer;
@@ -191,6 +195,8 @@ DECLARE
     selected text;
     feature_id text;
     style_json text;
+    parsed jsonb;
+    nested jsonb;
 BEGIN
     IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
         map_id := NEW.layer_id;
@@ -223,6 +229,30 @@ BEGIN
         END IF;
         RETURN NULL;
     END IF;
+
+    -- Pasting the whole document into the featureStyle box stores
+    -- {featureStyle: {featureStyle, optionalStyles}}. DescribeLayer reads
+    -- only the outer featureStyle, so lift the inner document out.
+    BEGIN
+        parsed := style_json::jsonb;
+        nested := parsed -> 'featureStyle';
+        IF jsonb_typeof(nested) = 'object' AND (nested ? 'featureStyle') THEN
+            parsed := jsonb_build_object(
+                'featureStyle', nested -> 'featureStyle',
+                'optionalStyles', CASE
+                    WHEN jsonb_typeof(parsed -> 'optionalStyles') = 'array'
+                         AND jsonb_array_length(parsed -> 'optionalStyles') > 0
+                        THEN parsed -> 'optionalStyles'
+                    WHEN jsonb_typeof(nested -> 'optionalStyles') = 'array'
+                        THEN nested -> 'optionalStyles'
+                    ELSE '[]'::jsonb
+                END
+            );
+            style_json := parsed::text;
+        END IF;
+    EXCEPTION WHEN OTHERS THEN
+        NULL;
+    END;
 
     UPDATE myfeatures_layer
     SET options = jsonb_set(
