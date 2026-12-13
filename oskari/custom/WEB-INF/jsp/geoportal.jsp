@@ -933,6 +933,25 @@
 <script type="text/javascript">
     var ajaxUrl = '${ajaxUrl}';
     var controlParams = ${controlParams};
+    // The layer editor is loaded later from a fixed address with no cache header.
+    // A browser can keep an older copy, so give that request a new address.
+    (function () {
+        var token = 'mp=4';
+        var desc = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+        if (!desc || !desc.set || !desc.get) return;
+        Object.defineProperty(HTMLScriptElement.prototype, 'src', {
+            configurable: true,
+            enumerable: desc.enumerable,
+            get: desc.get,
+            set: function (value) {
+                if (typeof value === 'string' && value.indexOf(token) === -1 &&
+                    (value.indexOf('/560/oskari.min.js') !== -1 || value.indexOf('/chunk_admin-layereditor/oskari.min.js') !== -1)) {
+                    value += (value.indexOf('?') === -1 ? '?' : '&') + token;
+                }
+                desc.set.call(this, value);
+            }
+        });
+    })();
 </script>
 <script type="text/javascript" src="${clientDomain}/Oskari${path}/oskari.min.js"></script>
 <script type="text/javascript" src="${clientDomain}/Oskari${path}/oskari_lang_${language}.js"></script>
