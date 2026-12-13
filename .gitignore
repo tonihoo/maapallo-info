@@ -1,5 +1,6 @@
 node_modules
 dist/**
+data/
 build
 # The Oskari image serves this prebuilt bundle. Re-include it after dist/**.
 !oskari/sample-application/dist/
