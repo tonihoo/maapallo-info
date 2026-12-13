@@ -35,6 +35,17 @@ RUN curl -fsSL -o /tmp/oskari-3.4.0.zip https://download.osgeo.org/oskari/oskari
     && jar xf /tmp/oskari-pkg/oskari-map.war \
     && rm -rf /tmp/oskari-3.4.0.zip /tmp/oskari-pkg
 
+# Imported admin layers are stored as wfslayer rows without a remote WFS address.
+# Stock validation refuses to save them, which blocks style changes.
+COPY oskari/src/org/oskari/maplayer/admin/LayerValidator.java /tmp/LayerValidator.java
+RUN javac --release 17 \
+        -cp "/usr/local/tomcat/webapps/ROOT/WEB-INF/lib/*" \
+        -d /tmp/layer-validator \
+        /tmp/LayerValidator.java \
+    && jar uf /usr/local/tomcat/webapps/ROOT/WEB-INF/lib/service-map-3.4.0.jar \
+        -C /tmp/layer-validator org/oskari/maplayer/admin/LayerValidator.class \
+    && rm -rf /tmp/layer-validator /tmp/LayerValidator.java
+
 # Sample layers shipped with Oskari have an English name only. The default
 # language here is Finnish, and the first-run migration refuses a layer
 # without one, which leaves the site as a Tomcat 404.

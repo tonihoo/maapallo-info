@@ -1333,6 +1333,7 @@
             try { mm.setCamera(cam); } catch (e) {}
         }
     }
+    var importedUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     Oskari.on('app.start', function () {
         var is3d = is3dView();
         document.body.classList.toggle('mp-3d', is3d);
@@ -1379,14 +1380,19 @@
         // prefixed id, so point describe and tile requests at it.
         function importedLayerKey(layer) {
             if (!layer || !layer.getLayerType || layer.getLayerType() !== 'wfs') return null;
-            var technical = layer.getLayerName && layer.getLayerName();
-            if (technical && technical.indexOf('myf_') === 0) return technical;
             var attrs = {};
             try { attrs = layer.getAttributes() || {}; } catch (e) {}
             if (typeof attrs === 'string') {
                 try { attrs = JSON.parse(attrs); } catch (e2) { attrs = {}; }
             }
-            return attrs.myfeaturesId ? 'myf_' + attrs.myfeaturesId : null;
+            if (attrs.myfeaturesId && importedUuid.test(String(attrs.myfeaturesId))) {
+                return 'myf_' + attrs.myfeaturesId;
+            }
+            var technical = layer.getLayerName && layer.getLayerName();
+            if (technical && technical.indexOf('myf_') === 0 && importedUuid.test(technical.slice(4))) {
+                return technical;
+            }
+            return null;
         }
         function patchImportedLayer(layer) {
             var key = importedLayerKey(layer);
@@ -1417,8 +1423,10 @@
             var id = parsed.searchParams.get('id');
             if (!id || id.indexOf('myf_') === 0 || !window.Oskari || !Oskari.getSandbox) return url;
             var layer = Oskari.getSandbox().findMapLayerFromAllAvailable(id);
-            var technical = layer && layer.getLayerName && layer.getLayerName();
-            var key = (technical && technical.indexOf('myf_') === 0) ? technical : (layer && layer._mpImportedKey);
+            var key = (layer && layer._mpImportedKey) || (function () {
+                var technical = layer && layer.getLayerName && layer.getLayerName();
+                return technical && technical.indexOf('myf_') === 0 && importedUuid.test(technical.slice(4)) ? technical : null;
+            })();
             if (!key) return url;
             parsed.searchParams.set('id', key);
             return parsed.pathname + parsed.search;

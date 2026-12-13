@@ -121,13 +121,16 @@ BEGIN
 
     SELECT name, attributes INTO techname, attrs
     FROM oskari_maplayer WHERE id::text = mapping;
+    -- The editor can rename the technical name, so the uuid in attributes
+    -- is the import id. A myf_<uuid> name is only a fallback.
     feature_id := NULL;
-    IF techname LIKE 'myf_%' THEN
-        feature_id := substr(techname, 5);
-    ELSIF attrs IS NOT NULL THEN
+    IF attrs IS NOT NULL THEN
         feature_id := substring(attrs FROM '"myfeaturesId"[[:space:]]*:[[:space:]]*"([^"]+)"');
     END IF;
-    IF feature_id IS NULL THEN
+    IF feature_id IS NULL AND techname LIKE 'myf_%' THEN
+        feature_id := substr(techname, 5);
+    END IF;
+    IF feature_id IS NULL OR feature_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         RETURN NULL;
     END IF;
 
@@ -165,6 +168,84 @@ CREATE TRIGGER mp_sync_myfeatures_published
     AFTER INSERT OR DELETE ON oskari_resource_permission
     FOR EACH ROW
     EXECUTE PROCEDURE mp_sync_myfeatures_published();
+
+-- The map loads an imported layer through DescribeLayer, which returns
+-- myfeatures options.styles.default and ignores the catalogue style row.
+-- Copy the selected catalogue style there so property colors are drawn.
+CREATE OR REPLACE FUNCTION mp_sync_myfeatures_style() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    map_id integer;
+    attrs text;
+    selected text;
+    feature_id text;
+    style_json text;
+BEGIN
+    IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
+        map_id := NEW.layer_id;
+    ELSE
+        map_id := NEW.id;
+    END IF;
+
+    SELECT attributes, style INTO attrs, selected
+    FROM oskari_maplayer WHERE id = map_id;
+    feature_id := NULL;
+    IF attrs IS NOT NULL THEN
+        feature_id := substring(attrs FROM '"myfeaturesId"[[:space:]]*:[[:space:]]*"([^"]+)"');
+    END IF;
+    IF feature_id IS NULL OR feature_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
+            RETURN NEW;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    SELECT s.style INTO style_json
+    FROM oskari_maplayer_style s
+    WHERE s.layer_id = map_id
+      AND (selected IS NULL OR s.id::text = selected)
+    ORDER BY CASE WHEN s.id::text = selected THEN 0 ELSE 1 END, s.id DESC
+    LIMIT 1;
+    IF style_json IS NULL THEN
+        IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
+            RETURN NEW;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    UPDATE myfeatures_layer
+    SET options = jsonb_set(
+        COALESCE(options::jsonb, '{}'::jsonb),
+        '{styles,default}',
+        style_json::jsonb,
+        true
+    )::json
+    WHERE id = feature_id::uuid;
+
+    IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
+        RETURN NEW;
+    END IF;
+    RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+    IF TG_TABLE_NAME = 'oskari_maplayer_style' THEN
+        RETURN NEW;
+    END IF;
+    RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS mp_sync_myfeatures_style ON oskari_maplayer_style;
+CREATE TRIGGER mp_sync_myfeatures_style
+    AFTER INSERT OR UPDATE OF style
+    ON oskari_maplayer_style
+    FOR EACH ROW
+    EXECUTE PROCEDURE mp_sync_myfeatures_style();
+
+DROP TRIGGER IF EXISTS mp_sync_myfeatures_selected_style ON oskari_maplayer;
+CREATE TRIGGER mp_sync_myfeatures_selected_style
+    AFTER UPDATE OF style
+    ON oskari_maplayer
+    FOR EACH ROW
+    EXECUTE PROCEDURE mp_sync_myfeatures_style();
 
 -- Imports made before the trigger existed.
 UPDATE myfeatures_layer
