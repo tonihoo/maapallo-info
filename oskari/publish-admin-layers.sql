@@ -26,7 +26,16 @@ BEGIN
     END IF;
 
     techname := 'myf_' || NEW.id::text;
-    SELECT id INTO layer_id FROM oskari_maplayer WHERE name = techname;
+    -- The editor can rename the technical name, so match the import id first.
+    -- A name-only lookup would insert a second catalogue row.
+    SELECT id INTO layer_id
+    FROM oskari_maplayer
+    WHERE attributes ~ ('"myfeaturesId"[[:space:]]*:[[:space:]]*"' || NEW.id::text || '"')
+    ORDER BY id
+    LIMIT 1;
+    IF layer_id IS NULL THEN
+        SELECT id INTO layer_id FROM oskari_maplayer WHERE name = techname;
+    END IF;
 
     IF layer_id IS NULL THEN
         INSERT INTO oskari_maplayer (
@@ -135,12 +144,14 @@ BEGIN
     END IF;
 
     SELECT id::text INTO guest_role FROM oskari_roles WHERE name = 'Guest';
+    -- Any catalogue copy of this import can grant Guest view. A renamed
+    -- technical name must not be unpublished by a second row.
     SELECT EXISTS (
         SELECT 1
-        FROM oskari_resource_permission p
-        JOIN oskari_resource r ON r.id = p.resource_id
-        WHERE r.resource_type = 'maplayer'
-          AND r.resource_mapping = mapping
+        FROM oskari_maplayer ml
+        JOIN oskari_resource r ON r.resource_type = 'maplayer' AND r.resource_mapping = ml.id::text
+        JOIN oskari_resource_permission p ON p.resource_id = r.id
+        WHERE ml.attributes ~ ('"myfeaturesId"[[:space:]]*:[[:space:]]*"' || feature_id || '"')
           AND p.external_type = 'ROLE'
           AND p.external_id = guest_role
           AND p.permission = 'VIEW_LAYER'
@@ -256,4 +267,17 @@ WHERE owner_uuid IN (
     JOIN oskari_users_roles ur ON ur.user_id = u.id
     JOIN oskari_roles r ON r.id = ur.role_id
     WHERE r.name = 'Admin'
+);
+
+-- Guest view on any catalogue copy of an import makes the features readable.
+UPDATE myfeatures_layer mf
+SET published = EXISTS (
+    SELECT 1
+    FROM oskari_maplayer ml
+    JOIN oskari_resource r ON r.resource_type = 'maplayer' AND r.resource_mapping = ml.id::text
+    JOIN oskari_resource_permission p ON p.resource_id = r.id
+    JOIN oskari_roles role ON role.id::text = p.external_id AND role.name = 'Guest'
+    WHERE ml.attributes ~ ('"myfeaturesId"[[:space:]]*:[[:space:]]*"' || mf.id::text || '"')
+      AND p.external_type = 'ROLE'
+      AND p.permission = 'VIEW_LAYER'
 );
