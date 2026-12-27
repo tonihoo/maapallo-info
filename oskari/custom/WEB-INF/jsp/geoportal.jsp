@@ -11,6 +11,17 @@
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap">
     <title>Maapallo.info</title>
+    <script type="text/javascript">
+    (function () {
+        var original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+            if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+                attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+            }
+            return original.call(this, type, attrs);
+        };
+    })();
+    </script>
 
     <link rel="stylesheet" type="text/css" href="${clientDomain}/Oskari${path}/icons.css"/>
     <link rel="stylesheet" type="text/css" href="${clientDomain}/Oskari${path}/oskari.min.css"/>
@@ -1137,6 +1148,7 @@
             });
             source.setTileLoadFunction(function (tile, url) {
                 var image = tile.getImage();
+                image.crossOrigin = 'anonymous';
                 image.referrerPolicy = 'strict-origin-when-cross-origin';
                 image.src = url;
             });
@@ -1185,6 +1197,7 @@
             if (btn.getAttribute('data-key') === item.key) btn.setAttribute('aria-current', 'true');
             else btn.removeAttribute('aria-current');
         });
+        refreshPrintPreview();
     }
     function setBaseMap(key) {
         var item = basemapItem(key);
@@ -1523,6 +1536,186 @@
             return url;
         }
     }
+    function refreshPrintPreview() {
+        if (!document.querySelector('.t_Printout')) return;
+        try {
+            var printout = Oskari.getSandbox().findRegisteredModuleInstance('Printout');
+            if (printout && printout.handler && printout.handler.refreshPreview) printout.handler.refreshPreview();
+        } catch (e) {}
+    }
+    function copyCanvas(source) {
+        if (!source || !source.width || !source.height) return null;
+        var out = document.createElement('canvas');
+        out.width = source.width;
+        out.height = source.height;
+        out.getContext('2d').drawImage(source, 0, 0);
+        return out;
+    }
+    function captureMapCanvas2d() {
+        var map = olMap();
+        if (!map) return null;
+        try { if (map.renderSync) map.renderSync(); } catch (e) {}
+        var size = map.getSize();
+        if (!size) return null;
+        var canvases = map.getViewport().querySelectorAll('canvas');
+        if (!canvases.length) return null;
+        var out = document.createElement('canvas');
+        out.width = size[0];
+        out.height = size[1];
+        var ctx = out.getContext('2d');
+        Array.prototype.forEach.call(canvases, function (canvas) {
+            if (!canvas.width) return;
+            var opacity = canvas.parentNode && canvas.parentNode.style.opacity;
+            ctx.globalAlpha = opacity === '' || opacity == null ? 1 : Number(opacity);
+            var transform = canvas.style.transform;
+            var matrix = transform && transform.match(/^matrix\(([^\)]*)\)$/);
+            if (matrix) {
+                var values = matrix[1].split(',').map(Number);
+                ctx.setTransform(values[0], values[1], values[2], values[3], values[4], values[5]);
+            } else {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+            }
+            ctx.drawImage(canvas, 0, 0);
+        });
+        return out;
+    }
+    function captureMapCanvas(done) {
+        if (!is3dView()) {
+            done(captureMapCanvas2d());
+            return;
+        }
+        var scene = cesiumScene();
+        if (!scene || !scene.canvas) {
+            done(null);
+            return;
+        }
+        var finished = false;
+        var remove = null;
+        function finish() {
+            if (finished) return;
+            finished = true;
+            try { if (remove) remove(); } catch (e) {}
+            try { done(copyCanvas(scene.canvas)); } catch (err) { done(null); }
+        }
+        if (scene.postRender && scene.postRender.addEventListener) {
+            remove = scene.postRender.addEventListener(finish);
+        }
+        try {
+            if (scene.requestRender) scene.requestRender();
+            else scene.render();
+        } catch (e) {}
+        setTimeout(function () {
+            if (finished) return;
+            try { scene.render(); } catch (e) {}
+            finish();
+        }, 800);
+    }
+    function printPageSize(size) {
+        if (size === 'A4_Landscape') return [842, 595];
+        if (size === 'A3') return [842, 1191];
+        if (size === 'A3_Landscape') return [1191, 842];
+        return [595, 842];
+    }
+    function composePrintCanvas(state, mapCanvas) {
+        state = state || {};
+        if (!mapCanvas || !mapCanvas.width || !mapCanvas.height) return null;
+        var page = printPageSize(state.size);
+        var scale = 2;
+        var out = document.createElement('canvas');
+        out.width = Math.round(page[0] * scale);
+        out.height = Math.round(page[1] * scale);
+        var ctx = out.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, out.width, out.height);
+        var margin = 36 * scale;
+        var y = margin;
+        if (state.mapTitle) {
+            ctx.fillStyle = '#1a1a1a';
+            ctx.font = '600 ' + (16 * scale) + 'px Roboto, Helvetica, Arial, sans-serif';
+            ctx.fillText(String(state.mapTitle), margin, y + 16 * scale);
+            y += 28 * scale;
+        }
+        var footer = 28 * scale;
+        var maxW = out.width - margin * 2;
+        var maxH = out.height - y - margin - footer;
+        var ratio = Math.min(maxW / mapCanvas.width, maxH / mapCanvas.height);
+        var drawW = mapCanvas.width * ratio;
+        var drawH = mapCanvas.height * ratio;
+        ctx.drawImage(mapCanvas, margin + (maxW - drawW) / 2, y, drawW, drawH);
+        var parts = [];
+        if (state.showDate) parts.push(new Date().toLocaleDateString('fi-FI'));
+        if (state.showScale && state.scale) parts.push('1:' + state.scale);
+        var attribution = document.getElementById('mp-attribution');
+        if (attribution && attribution.textContent) parts.push(attribution.textContent);
+        ctx.fillStyle = '#444444';
+        ctx.font = (9 * scale) + 'px Roboto, Helvetica, Arial, sans-serif';
+        ctx.fillText(parts.join('   '), margin, out.height - margin + 4);
+        return out;
+    }
+    function composePrintCanvasAsync(state, done) {
+        captureMapCanvas(function (mapCanvas) {
+            var canvas = null;
+            try { canvas = composePrintCanvas(state, mapCanvas); } catch (e) { canvas = null; }
+            done(canvas);
+        });
+    }
+    function downloadBlob(blob, filename) {
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+    function pdfFromCanvas(canvas, state) {
+        var jpegUrl = canvas.toDataURL('image/jpeg', 0.92);
+        var binary = atob(jpegUrl.split(',')[1]);
+        var jpeg = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) jpeg[i] = binary.charCodeAt(i);
+        var page = printPageSize(state && state.size);
+        var encoder = new TextEncoder();
+        var chunks = [];
+        var offset = 0;
+        var offsets = [0];
+        function add(part) {
+            var bytes = typeof part === 'string' ? encoder.encode(part) : part;
+            chunks.push(bytes);
+            offset += bytes.length;
+        }
+        function addObj(body, stream) {
+            offsets.push(offset);
+            add(offsets.length - 1 + ' 0 obj\n' + body + '\n');
+            if (stream) {
+                add('stream\n');
+                add(stream);
+                add('\nendstream\n');
+            }
+            add('endobj\n');
+        }
+        add('%PDF-1.4\n');
+        addObj('<< /Type /Catalog /Pages 2 0 R >>');
+        addObj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+        addObj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + page[0] + ' ' + page[1] + '] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>');
+        var content = 'q ' + page[0] + ' 0 0 ' + page[1] + ' 0 0 cm /Im0 Do Q';
+        addObj('<< /Length ' + content.length + ' >>', content);
+        addObj('<< /Type /XObject /Subtype /Image /Width ' + canvas.width + ' /Height ' + canvas.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>', jpeg);
+        var xref = offset;
+        add('xref\n0 ' + offsets.length + '\n0000000000 65535 f \n');
+        for (var n = 1; n < offsets.length; n++) {
+            add(('0000000000' + offsets[n]).slice(-10) + ' 00000 n \n');
+        }
+        add('trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+        var total = chunks.reduce(function (sum, part) { return sum + part.length; }, 0);
+        var pdf = new Uint8Array(total);
+        var pos = 0;
+        chunks.forEach(function (part) {
+            pdf.set(part, pos);
+            pos += part.length;
+        });
+        return new Blob([pdf], { type: 'application/pdf' });
+    }
     function setupPrintSupport() {
         var tries = 0;
         var timer = setInterval(function () {
@@ -1532,9 +1725,36 @@
             if ((!inst || !inst.handler) && tries < 40) return;
             clearInterval(timer);
             if (!inst || !inst.handler || inst.handler._mpPrintPreview) return;
-            var originalPreview = inst.handler.getUrlForPreview.bind(inst.handler);
-            inst.handler.getUrlForPreview = function (layer) {
-                return rewritePrintRequest(originalPreview(layer));
+            inst.handler.getUrlForPreview = function () {
+                return this.state && this.state.previewImage && String(this.state.previewImage).indexOf('data:image') === 0
+                    ? this.state.previewImage
+                    : null;
+            };
+            inst.handler.refreshPreview = function () {
+                var self = this;
+                composePrintCanvasAsync(this.state, function (canvas) {
+                    if (!canvas || !self.updateState) return;
+                    var base = self.mapModule && self.mapModule.getBaseLayer && self.mapModule.getBaseLayer();
+                    self.updateState({
+                        previewImage: canvas.toDataURL('image/png'),
+                        baseLayerId: base && base.getId ? base.getId() : null
+                    });
+                });
+            };
+            inst.handler.printMap = function () {
+                var state = this.state || {};
+                composePrintCanvasAsync(state, function (canvas) {
+                    if (!canvas) return;
+                    var pdf = String(state.format || '').indexOf('pdf') !== -1;
+                    var filename = (state.mapTitle || 'print') + (pdf ? '.pdf' : '.png');
+                    if (pdf) {
+                        downloadBlob(pdfFromCanvas(canvas, state), filename);
+                        return;
+                    }
+                    canvas.toBlob(function (blob) {
+                        if (blob) downloadBlob(blob, filename);
+                    }, 'image/png');
+                });
             };
             inst.handler._mpPrintPreview = true;
         }, 250);
@@ -1554,6 +1774,16 @@
             } catch (e) {}
         });
         observer.observe(document.body, { childList: true, subtree: true });
+        try {
+            var previewListener = {
+                getName: function () { return 'MaapalloPrintPreview'; },
+                onEvent: function () { refreshPrintPreview(); }
+            };
+            var sb = Oskari.getSandbox();
+            ['AfterMapMoveEvent', 'AfterMapLayerAddEvent', 'AfterMapLayerRemoveEvent', 'MapLayerVisibilityChangedEvent', 'AfterChangeMapLayerOpacityEvent', 'AfterChangeMapLayerStyleEvent'].forEach(function (name) {
+                sb.registerForEventByName(previewListener, name);
+            });
+        } catch (e) {}
     }
     function rewriteImportedRequest(url) {
         if (!url || (url.indexOf('DescribeLayer') === -1 && url.indexOf('GetWFSVectorTile') === -1 && url.indexOf('GetWFSFeatures') === -1)) {
