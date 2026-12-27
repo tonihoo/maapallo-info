@@ -66,6 +66,7 @@ RUN mkdir -p /tmp/fav/images \
 COPY oskari/nginx.conf.template /opt/nginx.conf.template
 COPY oskari/unsd-proxy.py /opt/unsd-proxy.py
 COPY oskari/publish-admin-layers.sql /opt/publish-admin-layers.sql
+COPY oskari/enable-printout.sql /opt/enable-printout.sql
 COPY oskari/docker-entrypoint.sh /docker-entrypoint.sh
 # Layer files are imported through the map, not shipped in git.
 # The directory stays so nginx can serve /data/ when a file is mounted there.

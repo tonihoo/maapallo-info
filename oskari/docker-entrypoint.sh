@@ -147,6 +147,14 @@ else
   echo "Admin layer publish SQL failed:"
   cat /tmp/publish-admin-layers.log
 fi
+# Printout is in the frontend build, but the World views were saved without it.
+if PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+  -f /opt/enable-printout.sql >/tmp/enable-printout.log 2>&1; then
+  echo "Printout bundle SQL applied"
+else
+  echo "Printout bundle SQL failed:"
+  cat /tmp/enable-printout.log
+fi
 PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c \
   "UPDATE oskari_statistical_datasource SET config = ((COALESCE(NULLIF(config, ''), '{}')::jsonb) || '{\"url\":\"http://127.0.0.1:8092/sdg\"}'::jsonb)::text WHERE plugin = 'UNSD';" \
   >/dev/null 2>&1 || true

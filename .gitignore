@@ -13,8 +13,9 @@ build
 # Official server package. The image build downloads this (over GitHub's 100 MB limit).
 oskari/oskari-map.war
 
-# A global *.sql ignore would leave this out of the image build.
+# A global *.sql ignore would leave these out of the image build.
 !oskari/publish-admin-layers.sql
+!oskari/enable-printout.sql
 
 # Log files and deployment logs
 LogFiles/

@@ -117,6 +117,29 @@
             left: calc(var(--mp-rail) + var(--mp-menu) + 12px) !important;
             width: min(480px, calc(100vw - var(--mp-rail) - var(--mp-menu) - 36px)) !important;
         }
+        /* The print panel is in normal flow and otherwise pushes the map below the screen. */
+        .t_Printout {
+            position: fixed !important;
+            top: 0 !important;
+            left: var(--mp-rail) !important;
+            right: auto !important;
+            bottom: var(--mp-footer) !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow-y: auto !important;
+            z-index: 1310 !important;
+        }
+        body.mp-menu-open .t_Printout {
+            left: calc(var(--mp-rail) + var(--mp-menu)) !important;
+        }
+        .t_Printout img {
+            max-height: 160px !important;
+            width: auto !important;
+            height: auto !important;
+        }
+        body:has(.t_Printout) .mapplugin.search {
+            display: none !important;
+        }
         .oskari-flyoutheading,
         [class*="Flyout__HeaderBand"] {
             display: none !important;
@@ -1391,6 +1414,7 @@
         if (input) input.placeholder = 'Hae sijaintia...';
         if (is3d) showGlobe();
         setBaseMap('satellite');
+        setupPrintSupport();
         [400, 1200, 2500].forEach(function (delay) {
             setTimeout(function () {
                 if (is3d) showGlobe();
@@ -1463,6 +1487,74 @@
         sandbox().registerForEventByName(importedListener, 'MapLayerEvent');
         sandbox().registerForEventByName(importedListener, 'AfterMapLayerAddEvent');
     });
+    function layerIdByName(name) {
+        try {
+            var service = Oskari.getSandbox().getService('Oskari.mapframework.service.MapLayerService');
+            var layers = (service && service.getAllLayers && service.getAllLayers()) || [];
+            for (var i = 0; i < layers.length; i++) {
+                if (layers[i].getName && layers[i].getName() === name) return String(layers[i].getId());
+            }
+        } catch (e) {}
+        return null;
+    }
+    // OpenMapTiles is the 2D catalogue base, but GetPrint fails on that vector tile layer.
+    // The visible basemap is the satellite image, which the print service can draw from Blue Marble.
+    function rewritePrintRequest(url) {
+        if (!url || String(url).indexOf('GetPrint') === -1) return url;
+        var streetId = layerIdByName('OpenMapTiles');
+        var satelliteId = layerIdByName('BlueMarble_ShadedRelief_Bathymetry');
+        if (!streetId || !satelliteId) return url;
+        try {
+            var parsed = new URL(url, window.location.origin);
+            var raw = parsed.searchParams.get('mapLayers');
+            if (!raw) return url;
+            var kept = [];
+            var hasSatellite = false;
+            raw.split(',').forEach(function (part) {
+                var bits = part.trim().split(/\s+/);
+                if (!bits[0] || bits[0] === streetId) return;
+                if (bits[0] === satelliteId) hasSatellite = true;
+                kept.push(part.trim());
+            });
+            if (!hasSatellite) kept.unshift(satelliteId + ' 100 default');
+            parsed.searchParams.set('mapLayers', kept.join(','));
+            return parsed.pathname + parsed.search;
+        } catch (e) {
+            return url;
+        }
+    }
+    function setupPrintSupport() {
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            var inst = null;
+            try { inst = Oskari.getSandbox().findRegisteredModuleInstance('Printout'); } catch (e) {}
+            if ((!inst || !inst.handler) && tries < 40) return;
+            clearInterval(timer);
+            if (!inst || !inst.handler || inst.handler._mpPrintPreview) return;
+            var originalPreview = inst.handler.getUrlForPreview.bind(inst.handler);
+            inst.handler.getUrlForPreview = function (layer) {
+                return rewritePrintRequest(originalPreview(layer));
+            };
+            inst.handler._mpPrintPreview = true;
+        }, 250);
+        var printOpen = false;
+        var observer = new MutationObserver(function () {
+            var panel = !!document.querySelector('.t_Printout');
+            if (panel === printOpen) return;
+            printOpen = panel;
+            var map = mapModule();
+            if (map && map.getMap && map.getMap() && map.getMap().updateSize) {
+                map.getMap().updateSize();
+            }
+            if (!panel) return;
+            try {
+                var printout = Oskari.getSandbox().findRegisteredModuleInstance('Printout');
+                if (printout && printout.handler) printout.handler.refreshPreview();
+            } catch (e) {}
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
     function rewriteImportedRequest(url) {
         if (!url || (url.indexOf('DescribeLayer') === -1 && url.indexOf('GetWFSVectorTile') === -1 && url.indexOf('GetWFSFeatures') === -1)) {
             return url;
@@ -1487,7 +1579,7 @@
         var originalFetch = window.fetch;
         window.fetch = function (input, init) {
             var url = typeof input === 'string' ? input : (input && input.url);
-            var rewritten = rewriteImportedRequest(url);
+            var rewritten = rewritePrintRequest(rewriteImportedRequest(url));
             if (rewritten !== url) {
                 input = typeof input === 'string' ? rewritten : new Request(rewritten, input);
             }
@@ -1496,7 +1588,7 @@
         window.fetch._mpImported = true;
         var originalOpen = XMLHttpRequest.prototype.open;
         XMLHttpRequest.prototype.open = function (method, url) {
-            var rewritten = typeof url === 'string' ? rewriteImportedRequest(url) : url;
+            var rewritten = typeof url === 'string' ? rewritePrintRequest(rewriteImportedRequest(url)) : url;
             var args = [method, rewritten];
             for (var i = 2; i < arguments.length; i++) args.push(arguments[i]);
             return originalOpen.apply(this, args);
