@@ -32,7 +32,8 @@
             --mp-green: rgba(126, 199, 129, 0.75);
             --mp-green-solid: rgba(126, 199, 129, 0.9);
             --mp-header: 12px;
-            --mp-footer: 18px;
+            --mp-footer: 28px;
+            --mp-basemap-bar: 56px;
             --mp-rail: 64px;
             --mp-menu: 220px;
         }
@@ -57,9 +58,9 @@
             flex-direction: column;
             position: fixed !important;
             top: var(--mp-header) !important;
-            bottom: var(--mp-footer) !important;
+            bottom: calc(var(--mp-footer) + var(--mp-basemap-bar)) !important;
             height: auto !important;
-            max-height: calc(100vh - var(--mp-header) - var(--mp-footer)) !important;
+            max-height: calc(100vh - var(--mp-header) - var(--mp-footer) - var(--mp-basemap-bar)) !important;
             left: var(--mp-rail) !important;
             width: var(--mp-menu) !important;
             z-index: 1250;
@@ -91,7 +92,7 @@
         .oskari-flyout {
             top: calc(var(--mp-header) + 40px) !important;
             left: var(--mp-rail) !important;
-            max-height: calc(100vh - var(--mp-header) - var(--mp-footer) - 40px) !important;
+            max-height: calc(100vh - var(--mp-header) - var(--mp-footer) - var(--mp-basemap-bar) - 40px) !important;
             background-color: #fff !important;
             border: 0 !important;
             border-radius: 16px !important;
@@ -118,7 +119,7 @@
             bottom: auto !important;
             width: min(480px, calc(100vw - var(--mp-rail) - 24px)) !important;
             height: auto !important;
-            max-height: calc(100vh - var(--mp-header) - var(--mp-footer) - 52px) !important;
+            max-height: calc(100vh - var(--mp-header) - var(--mp-footer) - var(--mp-basemap-bar) - 52px) !important;
             transform: none !important;
             border-radius: 16px !important;
             overflow: auto !important;
@@ -134,7 +135,7 @@
             top: 0 !important;
             left: var(--mp-rail) !important;
             right: auto !important;
-            bottom: var(--mp-footer) !important;
+            bottom: calc(var(--mp-footer) + var(--mp-basemap-bar)) !important;
             height: auto !important;
             max-height: none !important;
             overflow-y: auto !important;
@@ -413,9 +414,18 @@
             height: var(--mp-footer);
             display: flex;
             align-items: center;
-            justify-content: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 0 10px;
+            box-sizing: border-box;
             font-size: 10px;
             pointer-events: none;
+        }
+        .mp-footer #mp-attribution {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .mp-mode {
@@ -454,18 +464,30 @@
         body.mp-3d .mp-mode { color: #ffb34c; }
         .mp-mode:hover { background: #fff; }
 
-        .mp-basemap { position: relative; }
+        .mp-basemap {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: var(--mp-footer);
+            z-index: 1100;
+            height: var(--mp-basemap-bar);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            padding: 6px 168px 6px 268px;
+            background: transparent;
+            pointer-events: none;
+        }
         #mp-menu-btn[aria-expanded="true"],
-        #mp-layers-btn[aria-expanded="true"],
-        #mp-basemap.open #mp-basemap-btn {
+        #mp-layers-btn[aria-expanded="true"] {
             background: #ffb34c !important;
             background-color: #ffb34c !important;
             color: #1a1a1a !important;
             border-color: #ffb34c !important;
         }
         body.mp-3d #mp-menu-btn[aria-expanded="true"],
-        body.mp-3d #mp-layers-btn[aria-expanded="true"],
-        body.mp-3d #mp-basemap.open #mp-basemap-btn {
+        body.mp-3d #mp-layers-btn[aria-expanded="true"] {
             background: #7ec781 !important;
             background-color: #7ec781 !important;
             border-color: #7ec781 !important;
@@ -486,49 +508,21 @@
             justify-content: center;
             font-size: 18px;
         }
-        .mp-basemap-menu {
-            display: none;
-            position: fixed;
-            top: calc(var(--mp-header) + 96px);
-            left: var(--mp-rail);
-            z-index: 1300;
-            width: min(420px, calc(100vw - var(--mp-rail) - 24px));
-            background: #f6f5f3;
-            border: 0;
-            border-radius: 16px;
-            overflow: hidden;
-            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
-            padding: 0;
-        }
-        .mp-basemap.open .mp-basemap-menu { display: block; }
-        .mp-basemap-title {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            box-sizing: border-box;
-            height: 52px;
-            margin: 0;
-            padding: 0 8px 0 18px;
-            background: #3c3c3c;
-            color: #fff;
-            font-family: Roboto, Helvetica, Arial, sans-serif;
-            font-size: 16px;
-            font-weight: 500;
-            letter-spacing: 0.01em;
-            line-height: 20px;
-        }
         .mp-basemap-list {
             display: flex;
-            flex-direction: column;
-            gap: 10px;
-            padding: 8px 14px 16px;
+            flex-direction: row;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 0;
         }
         .mp-basemap-swatch {
-            width: 28px;
-            height: 28px;
-            flex: 0 0 28px;
-            border-radius: 8px;
-            border: 1px solid rgba(0, 0, 0, 0.08);
+            width: 18px;
+            height: 18px;
+            flex: 0 0 18px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.35);
         }
         .mp-basemap-swatch.satellite { background: linear-gradient(135deg, #1a5276, #1e8449 55%, #b9770e); }
         .mp-basemap-swatch.topo { background: linear-gradient(160deg, #d5d8dc, #7dcea0 42%, #1e8449); }
@@ -538,11 +532,11 @@
 
         .mp-controls {
             position: fixed;
-            bottom: 45px;
-            right: 20px;
-            z-index: 1000;
+            bottom: calc(var(--mp-footer) + (var(--mp-basemap-bar) - 40px) / 2);
+            right: 12px;
+            z-index: 1200;
             display: flex;
-            flex-direction: column;
+            flex-direction: row;
             gap: 8px;
         }
         .mp-controls button {
@@ -564,30 +558,21 @@
         .mp-controls button.mp-small { font-size: 16px; font-weight: 400; }
 
         .mp-coords {
-            position: fixed;
-            bottom: 45px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: rgba(128, 128, 128, 0.9);
-            color: white;
-            padding: 4px 12px;
-            border-radius: 4px;
-            font-size: 12px;
+            flex: 0 0 auto;
+            color: rgba(0, 0, 0, 0.72);
+            font-size: 11px;
             font-family: monospace;
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            z-index: 1000;
-            pointer-events: none;
-            visibility: hidden;
             white-space: nowrap;
+            visibility: hidden;
         }
 
         .mapplugin.search {
             position: fixed !important;
-            right: 120px !important;
-            bottom: 45px !important;
-            left: auto !important;
+            right: auto !important;
+            bottom: calc(var(--mp-footer) + (var(--mp-basemap-bar) - 42px) / 2) !important;
+            left: 12px !important;
             top: auto !important;
-            width: 300px !important;
+            width: 240px !important;
             z-index: 2000 !important;
             margin: 0 !important;
         }
@@ -623,7 +608,6 @@
             font-size: 14px !important;
         }
         .mapplugin.fullscreen,
-        .mapplugin.coordinatetool,
         .mapplugin.maprotator,
         .mapplugin.featuredataplugin,
         .zoombar,
@@ -768,63 +752,62 @@
             min-width: 0 !important;
             padding: 0 !important;
         }
+        .mapplugin.coordinatetool {
+            position: fixed !important;
+            left: 12px !important;
+            right: auto !important;
+            top: auto !important;
+            bottom: calc(var(--mp-footer) + var(--mp-basemap-bar) + 12px) !important;
+            z-index: 1200 !important;
+            margin: 0 !important;
+            cursor: move;
+        }
+        .t_coordinates {
+            z-index: 1320 !important;
+        }
         .mp-basemap-list button {
-            width: 100% !important;
+            pointer-events: auto;
+            width: auto !important;
             height: auto !important;
             min-width: 0 !important;
             box-sizing: border-box !important;
             display: flex !important;
             align-items: center !important;
-            gap: 12px !important;
+            gap: 8px !important;
             margin: 0 !important;
-            padding: 12px 14px !important;
-            background-color: #fff !important;
+            padding: 7px 10px !important;
+            background-color: rgba(28, 32, 36, 0.62) !important;
             background-image: none !important;
-            color: #1a1a1a !important;
+            color: #f7f7f7 !important;
             text-shadow: none !important;
-            border: 1px solid #ece8e2 !important;
+            border: 1px solid rgba(255, 255, 255, 0.22) !important;
             border-radius: 12px !important;
-            box-shadow: none !important;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28) !important;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
             font-family: Roboto, Helvetica, Arial, sans-serif !important;
-            font-size: 15px !important;
+            font-size: 13px !important;
             font-weight: 600 !important;
             line-height: 1.2 !important;
             text-align: left !important;
             cursor: pointer;
         }
         .mp-basemap-list button:hover {
-            background-color: rgba(255, 179, 76, 0.14) !important;
+            background-color: rgba(28, 32, 36, 0.78) !important;
         }
         .mp-basemap-list button[aria-current="true"] {
-            background-color: rgba(255, 179, 76, 0.22) !important;
-            border-color: #ffb34c !important;
+            background-color: #ffb34c !important;
+            color: #1a1a1a !important;
+            border-color: #e39a32 !important;
         }
         body.mp-3d .mp-basemap-list button:hover {
-            background-color: rgba(126, 199, 129, 0.16) !important;
+            background-color: rgba(28, 32, 36, 0.78) !important;
         }
         body.mp-3d .mp-basemap-list button[aria-current="true"] {
-            background-color: rgba(126, 199, 129, 0.24) !important;
-            border-color: #7ec781 !important;
+            background-color: #7ec781 !important;
+            color: #1a1a1a !important;
+            border-color: #5eae62 !important;
         }
-        .mp-basemap-close {
-            appearance: none !important;
-            width: 32px !important;
-            height: 32px !important;
-            min-width: 0 !important;
-            padding: 0 !important;
-            border: 0 !important;
-            border-radius: 8px !important;
-            background: transparent !important;
-            background-image: none !important;
-            color: #fff !important;
-            text-shadow: none !important;
-            box-shadow: none !important;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .mp-basemap-close:hover { background: rgba(255, 255, 255, 0.12) !important; }
         .mp-menu-btn {
             background-image: none !important;
             color: #fff !important;
@@ -865,11 +848,20 @@
                 font-size: 14px;
                 line-height: 1 !important;
             }
-            .mapplugin.search { right: 16px !important; left: 16px !important; width: auto !important; bottom: 36px !important; }
+            :root { --mp-basemap-bar: 88px; }
+            .mp-basemap { padding-left: 196px; padding-right: 156px; }
+            .mapplugin.search { right: auto !important; left: 12px !important; width: 172px !important; }
             body.mp-menu-open .mapplugin.search { left: calc(var(--mp-rail) + var(--mp-menu) + 12px) !important; }
-            .mp-controls, .mp-coords { bottom: 96px; }
+            .mp-controls { right: 12px; }
         }
         @media (max-width: 640px) {
+            :root { --mp-basemap-bar: 148px; }
+            .mp-basemap { padding: 56px 12px 8px; align-items: flex-end; }
+            .mapplugin.search {
+                width: min(220px, calc(100vw - 168px)) !important;
+                bottom: calc(var(--mp-footer) + var(--mp-basemap-bar) - 48px) !important;
+            }
+            .mp-controls { bottom: calc(var(--mp-footer) + var(--mp-basemap-bar) - 46px); }
             .t_flyout,
             body.mp-menu-open .t_flyout {
                 left: var(--mp-rail) !important;
@@ -936,24 +928,9 @@
             <polygon points="11,13 21,18 11,23 1,18" fill="currentColor" opacity="0.4"/>
         </svg>
     </button>
-    <div class="mp-basemap" id="mp-basemap">
-        <button class="mp-icon-btn" id="mp-basemap-btn" type="button" title="Pohjakartta" aria-label="Pohjakartta" aria-expanded="false">
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="currentColor" d="M15 5.5 9 3 3 5.2v13.6L9 16.5 15 19l6-2.2V3.2L15 5.5zm0 1.7 3.2-1.2v10.7L15 18V7.2zM9 4.8l4.2 1.6V18l-4.2-1.8V4.8zM5 6.4l2.5-.9v11.2L5 17.6V6.4z"/>
-            </svg>
-        </button>
-        <div class="mp-basemap-menu" id="mp-basemap-menu">
-            <div class="mp-basemap-title">
-                <span>Pohjakartta</span>
-                <button class="mp-basemap-close" id="mp-basemap-close" type="button" title="Sulje" aria-label="Sulje">
-                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="currentColor" d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/>
-                    </svg>
-                </button>
-            </div>
-            <div class="mp-basemap-list" id="mp-basemap-list"></div>
-        </div>
-    </div>
+</div>
+<div class="mp-basemap" id="mp-basemap" role="group" aria-label="Pohjakartta">
+    <div class="mp-basemap-list" id="mp-basemap-list"></div>
 </div>
 
 <div class="mp-controls">
@@ -961,8 +938,10 @@
     <button id="mp-zoom-in" type="button" title="Lähennä">+</button>
     <button id="mp-zoom-out" type="button" title="Loitonna">−</button>
 </div>
-<div class="mp-coords" id="mp-coords"></div>
-<footer class="mp-footer"><span id="mp-attribution">Imagery courtesy NASA Worldview, part of NASA EOSDIS (GIBS)</span></footer>
+<footer class="mp-footer">
+    <span id="mp-attribution">Imagery courtesy NASA Worldview, part of NASA EOSDIS (GIBS)</span>
+    <span class="mp-coords" id="mp-coords"></span>
+</footer>
 
 <script type="text/javascript">
     var ajaxUrl = '${ajaxUrl}';
@@ -1229,9 +1208,99 @@
         showBasemapChoice(item);
     }
 
-    function closeBasemap() {
-        document.getElementById('mp-basemap').classList.remove('open');
-        document.getElementById('mp-basemap-btn').setAttribute('aria-expanded', 'false');
+    function closeBasemap() {}
+    function makeMovable(el, handle) {
+        if (!el || el._mpMovable) return;
+        el._mpMovable = true;
+        handle = handle || el;
+        var startX = 0;
+        var startY = 0;
+        var origL = 0;
+        var origT = 0;
+        var dragging = false;
+        var moved = false;
+        var pointerId = null;
+        handle.addEventListener('pointerdown', function (event) {
+            if (event.button !== 0) return;
+            var rect = el.getBoundingClientRect();
+            startX = event.clientX;
+            startY = event.clientY;
+            origL = rect.left;
+            origT = rect.top;
+            dragging = true;
+            moved = false;
+            pointerId = event.pointerId;
+        });
+        handle.addEventListener('pointermove', function (event) {
+            if (!dragging) return;
+            var dx = event.clientX - startX;
+            var dy = event.clientY - startY;
+            if (!moved && Math.abs(dx) + Math.abs(dy) <= 6) return;
+            if (!moved) {
+                moved = true;
+                try { handle.setPointerCapture(pointerId); } catch (e) {}
+            }
+            var maxL = Math.max(0, window.innerWidth - el.offsetWidth);
+            var maxT = Math.max(0, window.innerHeight - el.offsetHeight);
+            el.style.setProperty('left', Math.min(maxL, Math.max(0, origL + dx)) + 'px', 'important');
+            el.style.setProperty('top', Math.min(maxT, Math.max(0, origT + dy)) + 'px', 'important');
+            el.style.setProperty('right', 'auto', 'important');
+            el.style.setProperty('bottom', 'auto', 'important');
+            el.style.setProperty('transform', 'none', 'important');
+            el.style.setProperty('position', 'fixed', 'important');
+        });
+        function endDrag() {
+            if (!dragging) return;
+            dragging = false;
+            if (moved) {
+                el._mpDragged = true;
+                setTimeout(function () { el._mpDragged = false; }, 0);
+            }
+            try { if (pointerId != null) handle.releasePointerCapture(pointerId); } catch (e) {}
+            pointerId = null;
+        }
+        handle.addEventListener('pointerup', endDrag);
+        handle.addEventListener('pointercancel', endDrag);
+        el.addEventListener('click', function (event) {
+            if (!el._mpDragged) return;
+            event.preventDefault();
+            event.stopPropagation();
+        }, true);
+    }
+    function keepSearchBar() {
+        function restore() {
+            try {
+                var plugin = mapModule().getPluginInstances('SearchPlugin');
+                var handler = plugin && plugin.handler;
+                if (handler && handler.getState && handler.getState().minimized && handler.requestSearchUI) {
+                    handler.requestSearchUI();
+                }
+                var input = document.querySelector('.mapplugin.search input');
+                if (input) input.placeholder = 'Hae sijaintia...';
+            } catch (e) {}
+        }
+        new MutationObserver(restore).observe(document.body, { childList: true, subtree: true });
+        restore();
+    }
+    function setupCoordinateMover() {
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            var tool = document.querySelector('.mapplugin.coordinatetool');
+            if (tool) {
+                makeMovable(tool, tool);
+                clearInterval(timer);
+            } else if (tries > 40) {
+                clearInterval(timer);
+            }
+        }, 250);
+        new MutationObserver(function () {
+            var popup = document.querySelector('.t_coordinates');
+            if (!popup || popup._mpMovable) return;
+            var header = popup.querySelector('[class*="Header"]') || popup.firstElementChild;
+            if (header) header.style.cursor = 'move';
+            makeMovable(popup, header || popup);
+        }).observe(document.body, { childList: true, subtree: true });
     }
     function layerTile() { return document.querySelector('.oskari-tile.layerlist'); }
     function layersOpen() {
@@ -1355,21 +1424,6 @@
         event.stopPropagation();
         toggleLayers();
     });
-    document.getElementById('mp-basemap-btn').addEventListener('click', function (event) {
-        event.stopPropagation();
-        var box = document.getElementById('mp-basemap');
-        var open = !box.classList.contains('open');
-        if (open) {
-            setMenu(false);
-            closeLayers();
-        }
-        box.classList.toggle('open', open);
-        document.getElementById('mp-basemap-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
-    });
-    document.getElementById('mp-basemap-close').addEventListener('click', function (event) {
-        event.stopPropagation();
-        closeBasemap();
-    });
     document.getElementById('mp-home').addEventListener('click', function () {
         moveMap(HOME.x, HOME.y, HOME.zoom);
     });
@@ -1392,7 +1446,6 @@
         btn.innerHTML = '<span class="mp-basemap-swatch ' + item.key + '"></span><span>' + item.name + '</span>';
         btn.addEventListener('click', function () {
             setBaseMap(item.key);
-            closeBasemap();
         });
         menu.appendChild(btn);
     });
@@ -1460,6 +1513,8 @@
             box.textContent = formatCoord(ll[0], ll[1]);
             box.style.visibility = 'visible';
         });
+        setupCoordinateMover();
+        keepSearchBar();
 
         // Catalogue copies of an admin import are ordinary WFS layers whose
         // technical name is myf_<id>. The feature service only understands that
